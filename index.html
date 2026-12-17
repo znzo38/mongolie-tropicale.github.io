@@ -49,6 +49,8 @@ textarea{width:100%;min-height:340px;padding:12px;border:1px solid var(--line);b
 @media(max-width:760px){.wrap{display:block}aside{position:static;height:auto;border-right:0;border-bottom:1px solid var(--line)}.info{float:none;width:100%;margin:0 0 16px}.bar h2{font-size:28px}}
 @media(prefers-reduced-motion:no-preference){main{animation:in .25s ease-out}@keyframes in{from{opacity:.4}}}
 a:focus-visible,button:focus-visible,input:focus-visible,textarea:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+#toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(16px + env(safe-area-inset-bottom,0px));background:var(--ink);color:var(--page);padding:8px 14px;border-radius:2px;font:13px system-ui,sans-serif;max-width:90vw;z-index:20}
+[hidden]{display:none!important}
 </style>
 </head>
 <body>
@@ -62,25 +64,26 @@ a:focus-visible,button:focus-visible,input:focus-visible,textarea:focus-visible{
 <button class="ghost" id="th" style="margin-top:14px;width:100%"></button>
 <h3>Tous les articles</h3>
 <ul class="nav" id="all"></ul>
+<div id="newbox" hidden>
 <h3>Nouvel article</h3>
 <div class="newrow"><input id="nt" placeholder="Titre" aria-label="Titre du nouvel article"><button id="nb">Créer</button></div>
+</div>
+<div id="auth"></div>
 </aside>
 <main id="main"></main>
 </div>
+<div id="toast" hidden role="status"></div>
 <script>
-const SEED={"Myrelingues": {"info": {}, "text": "**Myrelingues** est une ville de la région d'[[Albo]] en [[Piranie]] occidentale. Elle se trouve au confluent du [[Rosè]] et de l'[[Arar]].\nElle est l'une des villes les plus peuplées de la région.\nElle est indépendante constituant *de facto* une cité état qui s'étend au delà du territoire urbain sur toute la région du Rosè.\n\nLa ville a une situation de carrefour géographique qui attire en son sein une diversité de populations aussi bien sédentaires que nomades. Elle est connue pour sa population cosmopolite et le lieu de rencontre de beaucoup de marchands, pèlerins, voyageurs."}};
-let A=JSON.parse(JSON.stringify(SEED));
-try{const s=localStorage.getItem("wiki-myrelingues");if(s)A=JSON.parse(s)}catch(e){}
-const save=()=>{try{localStorage.setItem("wiki-myrelingues",JSON.stringify(A))}catch(e){}};
-let HOME="myrelingues";try{HOME=localStorage.getItem("wiki-home")||HOME}catch(e){}
-const setHome=k=>{HOME=k;try{localStorage.setItem("wiki-home",k)}catch(e){}};
-const home=()=>byslug()[HOME]?HOME:(Object.keys(A).length?slug(Object.keys(A)[0]):HOME);
-const relink=(s,ok,n)=>s.replace(/\[\[([^\]|]+)(\|[^\]]+)?\]\]/g,(x,a,b)=>slug(a.trim())===ok?"[["+n+(b||"")+"]]":x);
 const slug=t=>t.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"");
 const esc=s=>s.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
+const $=id=>document.getElementById(id);
+let A={},HOME="",SHA=null,GH=null,OWNER=false;
+try{GH=JSON.parse(localStorage.getItem("wiki-gh")||"null")}catch(e){}
 const byslug=()=>{const m={};for(const t in A)m[slug(t)]=t;return m};
+const home=()=>byslug()[HOME]?HOME:(Object.keys(A).length?slug(Object.keys(A)[0]):HOME);
+const relink=(s,ok,n)=>s.replace(/\[\[([^\]|]+)(\|[^\]]+)?\]\]/g,(x,a,b)=>slug(a.trim())===ok?"[["+n+(b||"")+"]]":x);
 function inline(s,m){
- return esc(s).replace(/\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g,(_,t,l)=>{const k=slug(t.trim()),ex=m[k];return `<a href="#${k}" class="${ex?"":"new"}"${ex?"":' title="Article à créer"'}>${l||ex||t}</a>`})
+ return esc(s).replace(/\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g,(_,t,l)=>{const k=slug(t.trim()),ex=m[k];return `<a href="#${k}" class="${ex?"":"new"}"${ex?"":' title="Article inexistant"'}>${l||ex||t}</a>`})
   .replace(/\*\*(.+?)\*\*/g,"<b>$1</b>").replace(/(^|[^*])\*([^*]+)\*/g,"$1<i>$2</i>").replace(/\/\/(.+?)\/\//g,"<i>$1</i>")}
 function md(text,m){
  return text.split(/\n{2,}/).map(b=>{b=b.trim();if(!b)return"";
@@ -88,57 +91,117 @@ function md(text,m){
   if(/^### /.test(b)){const[h,...r]=b.split("\n");return`<h4>${inline(h.slice(4),m)}</h4>`+(r.length?`<p>${inline(r.join(" "),m)}</p>`:"")}
   return`<p>${inline(b.replace(/\n(?!## |### )/g," "),m)}</p>`}).join("")}
 function links(text){const o=[];text.replace(/\[\[([^\]|]+)/g,(_,t)=>o.push(slug(t.trim())));return o}
-const $=id=>document.getElementById(id);
+
+/* ---- GitHub ---- */
+const b64e=s=>{let r="";new TextEncoder().encode(s).forEach(c=>r+=String.fromCharCode(c));return btoa(r)};
+const b64d=s=>new TextDecoder().decode(Uint8Array.from(atob(s.replace(/\s/g,"")),c=>c.charCodeAt(0)));
+const api=(path,opt={})=>fetch("https://api.github.com/repos/"+GH.repo+path,{cache:"no-store",...opt,headers:{Accept:"application/vnd.github+json",Authorization:"Bearer "+GH.token,...(opt.headers||{})}});
+function guessRepo(){const h=location.hostname,m=h.match(/^(.+)\.github\.io$/);if(!m)return"";const p=location.pathname.split("/")[1];return m[1]+"/"+(p||h)}
+function apply(d){A=d.articles||{};HOME=d.home||""}
+async function loadPublic(){const r=await fetch("articles.json?v="+Date.now(),{cache:"no-store"});if(!r.ok)throw new Error(r.status);apply(await r.json())}
+async function loadApi(){
+ const r=await api("/contents/articles.json?ref="+encodeURIComponent(GH.branch)+"&t="+Date.now());
+ if(r.status===404){SHA=null;return false}
+ if(!r.ok)throw new Error(String(r.status));
+ const j=await r.json();SHA=j.sha;apply(JSON.parse(b64d(j.content)));return true}
+async function commit(msg){
+ const body={message:msg,content:b64e(JSON.stringify({home:HOME,articles:A},null,2)),branch:GH.branch};if(SHA)body.sha=SHA;
+ const r=await api("/contents/articles.json",{method:"PUT",body:JSON.stringify(body)});
+ if(!r.ok){let m="";try{m=(await r.json()).message}catch(e){}
+  if(r.status===401||r.status===403||r.status===404)throw new Error("accès refusé ("+r.status+"). Vérifie le token, son droit d’écriture sur le dépôt et le nom de la branche.");
+  if(r.status===409||r.status===422)throw new Error("le fichier a changé sur GitHub ("+(m||r.status)+"). Recharge la page puis recommence.");
+  throw new Error(m||String(r.status))}
+ SHA=(await r.json()).content.sha}
+function toast(m){const t=$("toast");t.textContent=m;t.hidden=false;clearTimeout(toast.h);toast.h=setTimeout(()=>t.hidden=true,7000)}
+
+/* ---- Interface ---- */
 function nav(){const m=byslug();$("hm").href="#"+home();$("lg").href="#"+home();$("all").innerHTML=Object.keys(A).sort((a,b)=>a.localeCompare(b,"fr")).map(t=>`<li><a href="#${slug(t)}">${esc(t)}</a></li>`).join("")}
 function view(k){
  const m=byslug(),t=m[k],main=$("main");
- if(!t){main.innerHTML=`<div class="bar"><h2>Article introuvable</h2></div><div class="empty">Aucun article ne porte ce nom. <button id="mk">Le créer</button></div>`;
-  $("mk").onclick=()=>edit(k,k.replace(/-/g," "));return}
+ if(!t){main.innerHTML=`<div class="bar"><h2>Article introuvable</h2></div><div class="empty">Aucun article ne porte ce nom.${OWNER?' <button id="mk">Le créer</button>':""}</div>`;
+  if($("mk"))$("mk").onclick=()=>edit(k,k.replace(/-/g," "));return}
  const a=A[t],info=a.info&&Object.keys(a.info).length?`<div class="info"><div>${esc(t)}</div>${Object.entries(a.info).map(([x,y])=>`<div><span>${esc(x)}</span><b>${inline(y,m)}</b></div>`).join("")}</div>`:"";
  const back=Object.keys(A).filter(o=>o!==t&&links(A[o].text+Object.values(A[o].info||{}).map(v=>`[[${v}]]`).join("")).includes(k));
- main.innerHTML=`<div class="bar"><h2>${esc(t)}</h2><div class="acts"><button class="ghost" id="ed">Modifier</button></div></div>
+ main.innerHTML=`<div class="bar"><h2>${esc(t)}</h2><div class="acts">${OWNER?'<button class="ghost" id="ed">Modifier</button>':""}</div></div>
  <div class="sub">Un article de l’Encyclopédie.</div>
  <div class="body">${info}${md(a.text,m)}</div>
  <div class="back"><h3>Articles qui mentionnent « ${esc(t)} »</h3>${back.length?back.map(b=>`<a href="#${slug(b)}">${esc(b)}</a>`).join(""):"<span style='color:var(--mute)'>Aucun pour l’instant.</span>"}</div>`;
- $("ed").onclick=()=>edit(k,t);document.title=t+" – Encyclopédie";scrollTo(0,0)}
+ if($("ed"))$("ed").onclick=()=>edit(k,t);document.title=t+" – Encyclopédie";scrollTo(0,0)}
 function edit(k,t){
+ if(!OWNER)return;
  const a=A[t]||{text:"",info:{}},main=$("main");
  const info=Object.entries(a.info||{}).map(([x,y])=>x+": "+y).join("\n");
  main.innerHTML=`<div class="bar"><h2>Modifier : ${esc(t)}</h2></div>
  <p class="help" style="margin-bottom:2px">Titre de l’article (renommer met à jour les liens qui y mènent) :</p>
  <input id="tt" type="text" value="${esc(t).replace(/"/g,"&quot;")}" style="width:100%;padding:6px 8px;border:1px solid var(--line);border-radius:2px;background:var(--page);font-size:17px" aria-label="Titre de l’article">
- <p id="er" class="help" role="alert" style="color:var(--ink);font-weight:700;margin:4px 0"></p>
  <p class="help">Liens : [[Titre]] ou [[Titre|texte affiché]]. Sections : ## Titre. Gras : **mot**. Italique : *mot* ou //mot//.</p>
  <textarea id="tx" aria-label="Texte de l’article">${esc(a.text)}</textarea>
  <p class="help">Fiche à droite (une ligne par champ, « Nom: valeur ») :</p>
  <textarea id="tf" style="min-height:110px" aria-label="Fiche">${esc(info)}</textarea>
+ <p id="er" class="help" role="alert" style="color:var(--ink);font-weight:700;margin:4px 0"></p>
  <p><button id="sv">Enregistrer</button> <button class="ghost" id="cn">Annuler</button> ${A[t]?'<button class="ghost" id="dl">Supprimer</button>':""}</p>`;
- $("sv").onclick=()=>{const inf={};$("tf").value.split("\n").forEach(l=>{const i=l.indexOf(":");if(i>0)inf[l.slice(0,i).trim()]=l.slice(i+1).trim()});
+ $("sv").onclick=async()=>{const inf={};$("tf").value.split("\n").forEach(l=>{const i=l.indexOf(":");if(i>0)inf[l.slice(0,i).trim()]=l.slice(i+1).trim()});
   const n=$("tt").value.trim(),er=$("er"),nk=slug(n),mm=byslug();
   if(!nk){er.textContent="Le titre doit contenir au moins une lettre ou un chiffre.";return}
   if(nk!==slug(t)&&mm[nk]){er.textContent="Un article porte déjà ce nom : « "+mm[nk]+" ».";return}
-  const body=$("tx").value;let B={};
-  if(A[t]){for(const o in A)B[o===t?n:o]=o===t?{text:body,info:inf}:A[o]}else{B={...A};B[n]={text:body,info:inf}}
-  if(A[t]&&n!==t){const ok=slug(t);for(const o in B){B[o].text=relink(B[o].text,ok,n);const f=B[o].info||{};for(const x in f)f[x]=relink(f[x],ok,n)}if(ok===HOME)setHome(nk)}
-  A=B;save();nav();location.hash="#"+nk;route()};
+  const body=$("tx").value,C=JSON.parse(JSON.stringify(A));let B={},H=HOME;
+  if(C[t]){for(const o in C)B[o===t?n:o]=o===t?{text:body,info:inf}:C[o]}else{B={...C};B[n]={text:body,info:inf}}
+  if(C[t]&&n!==t){const ok=slug(t);for(const o in B){B[o].text=relink(B[o].text,ok,n);const f=B[o].info||{};for(const x in f)f[x]=relink(f[x],ok,n)}if(ok===HOME)H=nk}
+  if(!H)H=nk;
+  const old=A,oh=HOME,btn=$("sv");A=B;HOME=H;btn.disabled=true;er.textContent="Enregistrement sur GitHub…";
+  try{await commit((old[t]?"Modifier : ":"Créer : ")+n)}catch(e){A=old;HOME=oh;btn.disabled=false;er.textContent="Échec de l’enregistrement : "+e.message;return}
+  nav();location.hash="#"+nk;route();toast("Enregistré. Les visiteurs verront le changement dans une à deux minutes.")};
  $("cn").onclick=()=>{if(A[t])route();else{location.hash="#"+home();route()}};
- if($("dl"))$("dl").onclick=function(){this.textContent="Confirmer la suppression";this.onclick=()=>{delete A[t];save();nav();location.hash="#"+home();route()}}}
-function route(){view(location.hash.slice(1)||home())}
+ if($("dl"))$("dl").onclick=function(){this.textContent="Confirmer la suppression";this.onclick=async()=>{const old=A,oh=HOME,C={...A};delete C[t];A=C;
+  try{await commit("Supprimer : "+t)}catch(e){A=old;HOME=oh;$("er").textContent="Échec de la suppression : "+e.message;return}
+  nav();location.hash="#"+home();route();toast("Article supprimé.")}}}
+function loginView(){
+ $("main").innerHTML=`<div class="bar"><h2>Connexion propriétaire</h2></div>
+ <p class="help">Cette connexion te permet de modifier les articles depuis le site. Elle reste enregistrée dans ce navigateur uniquement ; les visiteurs n’ont jamais accès au token.</p>
+ <p class="help" style="margin-bottom:2px">Dépôt (pseudo/nom) :</p><input id="lr" value="${esc(guessRepo())}" style="width:100%;padding:6px 8px;border:1px solid var(--line);border-radius:2px;background:var(--page)">
+ <p class="help" style="margin-bottom:2px">Branche (laisse vide pour la branche par défaut) :</p><input id="lb" value="main" style="width:100%;padding:6px 8px;border:1px solid var(--line);border-radius:2px;background:var(--page)">
+ <p class="help" style="margin-bottom:2px">Token GitHub (fine-grained, droit « Contents : Read and write » sur ce seul dépôt) :</p><input id="lt" type="password" autocomplete="off" style="width:100%;padding:6px 8px;border:1px solid var(--line);border-radius:2px;background:var(--page)">
+ <p id="er" class="help" role="alert" style="color:var(--ink);font-weight:700;margin:6px 0"></p>
+ <p><button id="lgn">Se connecter</button> <button class="ghost" id="lcx">Annuler</button></p>`;
+ $("lcx").onclick=route;
+ $("lgn").onclick=async()=>{const repo=$("lr").value.trim(),tok=$("lt").value.trim(),er=$("er");let br=$("lb").value.trim();
+  if(!/^[\w.-]+\/[\w.-]+$/.test(repo)){er.textContent="Le dépôt doit s’écrire pseudo/nom.";return}
+  if(!tok){er.textContent="Colle ton token.";return}
+  er.textContent="Vérification…";const prev=GH;GH={repo,branch:br||"main",token:tok};
+  try{const r=await api("");if(!r.ok)throw new Error(r.status===404||r.status===401?"dépôt introuvable ou token invalide":String(r.status));
+   const j=await r.json();if(j.permissions&&!j.permissions.push)throw new Error("ce token n’a pas le droit d’écrire dans ce dépôt");
+   if(!br)GH.branch=j.default_branch||"main";
+   await loadApi()}catch(e){GH=prev;er.textContent="Connexion impossible : "+e.message;return}
+  try{localStorage.setItem("wiki-gh",JSON.stringify(GH))}catch(e){}
+  OWNER=true;renderAuth();nav();route();toast("Connecté. Les boutons de modification sont disponibles.")}}
+function renderAuth(){
+ $("newbox").hidden=!OWNER;
+ $("auth").innerHTML=OWNER?`<h3>Propriétaire</h3><p style="margin:0 0 6px;color:var(--mute)">Connecté à ${esc(GH.repo)}</p><button class="ghost" id="lo" style="width:100%">Se déconnecter</button>`:`<button class="ghost" id="li" style="width:100%;margin-top:28px;font-size:12px">Connexion propriétaire</button>`;
+ if(OWNER)$("lo").onclick=()=>{GH=null;OWNER=false;try{localStorage.removeItem("wiki-gh")}catch(e){}renderAuth();nav();route()};
+ else $("li").onclick=loginView}
+function route(){
+ if(!Object.keys(A).length){$("main").innerHTML='<div class="bar"><h2>Aucun article</h2></div><div class="empty">'+(OWNER?"Crée le premier article avec le champ « Nouvel article » dans la barre latérale.":"Ce site ne contient pas encore d’articles.")+"</div>";return}
+ view(location.hash.slice(1)||home())}
 addEventListener("hashchange",route);
 $("q").oninput=e=>{const v=slug(e.target.value).replace(/-/g,""),r=$("res");
  if(!v){r.innerHTML="";return}
  const hit=Object.keys(A).filter(t=>slug(t).replace(/-/g,"").includes(v)||slug(A[t].text).replace(/-/g,"").includes(v)).slice(0,8);
  r.innerHTML=hit.length?hit.map(t=>`<li><a href="#${slug(t)}">${esc(t)}</a></li>`).join(""):"<li style='padding:5px 8px;color:var(--mute)'>Aucun résultat</li>"};
 $("res").onclick=()=>{$("q").value="";$("res").innerHTML=""};
-$("rnd").onclick=e=>{e.preventDefault();const k=Object.keys(A);location.hash="#"+slug(k[Math.floor(Math.random()*k.length)])};
-$("nb").onclick=()=>{const t=$("nt").value.trim();if(!t)return;$("nt").value="";if(A[t])location.hash="#"+slug(t);else edit(slug(t),t)};
+$("rnd").onclick=e=>{e.preventDefault();const k=Object.keys(A);if(k.length)location.hash="#"+slug(k[Math.floor(Math.random()*k.length)])};
+$("nb").onclick=()=>{if(!OWNER)return;const t=$("nt").value.trim();if(!t)return;$("nt").value="";if(A[t])location.hash="#"+slug(t);else edit(slug(t),t)};
 const dm=matchMedia("(prefers-color-scheme: dark)");
 const isDark=()=>{const t=document.documentElement.dataset.theme;return t?t==="dark":dm.matches};
 function applyTheme(t){if(t)document.documentElement.dataset.theme=t;$("th").textContent=isDark()?"Passer en mode clair":"Passer en mode sombre"}
 try{applyTheme(localStorage.getItem("wiki-theme"))}catch(e){applyTheme(null)}
 $("th").onclick=()=>{const t=isDark()?"light":"dark";try{localStorage.setItem("wiki-theme",t)}catch(e){}applyTheme(t)};
 dm.onchange=()=>applyTheme(null);
-nav();route();
+
+(async()=>{
+ $("main").textContent="Chargement…";
+ if(GH){try{await loadApi();OWNER=true}catch(e){if(/^40[13]$/.test(e.message)){GH=null;try{localStorage.removeItem("wiki-gh")}catch(x){}}}}
+ if(!OWNER){try{await loadPublic()}catch(e){$("main").innerHTML='<div class="empty">Impossible de charger les articles. Le fichier <b>articles.json</b> doit se trouver à côté de index.html, à la racine du dépôt.</div>';renderAuth();return}}
+ renderAuth();nav();route()})();
 </script>
 </body>
 </html>
