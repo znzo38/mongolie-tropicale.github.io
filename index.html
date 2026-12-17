@@ -157,10 +157,9 @@ function edit(k,t){
   nav();location.hash="#"+home();route();toast("Article supprimé.")}}}
 function loginView(){
  $("main").innerHTML=`<div class="bar"><h2>Connexion propriétaire</h2></div>
- <p class="help">Cette connexion te permet de modifier les articles depuis le site. Elle reste enregistrée dans ce navigateur uniquement ; les visiteurs n’ont jamais accès au token.</p>
  <p class="help" style="margin-bottom:2px">Dépôt (pseudo/nom) :</p><input id="lr" value="${esc(guessRepo())}" style="width:100%;padding:6px 8px;border:1px solid var(--line);border-radius:2px;background:var(--page)">
- <p class="help" style="margin-bottom:2px">Branche (laisse vide pour la branche par défaut) :</p><input id="lb" value="main" style="width:100%;padding:6px 8px;border:1px solid var(--line);border-radius:2px;background:var(--page)">
- <p class="help" style="margin-bottom:2px">Token GitHub (fine-grained, droit « Contents : Read and write » sur ce seul dépôt) :</p><input id="lt" type="password" autocomplete="off" style="width:100%;padding:6px 8px;border:1px solid var(--line);border-radius:2px;background:var(--page)">
+ <p class="help" style="margin-bottom:2px">Branche :</p><input id="lb" value="main" style="width:100%;padding:6px 8px;border:1px solid var(--line);border-radius:2px;background:var(--page)">
+ <p class="help" style="margin-bottom:2px">Token :</p><input id="lt" type="password" autocomplete="off" style="width:100%;padding:6px 8px;border:1px solid var(--line);border-radius:2px;background:var(--page)">
  <p id="er" class="help" role="alert" style="color:var(--ink);font-weight:700;margin:6px 0"></p>
  <p><button id="lgn">Se connecter</button> <button class="ghost" id="lcx">Annuler</button></p>`;
  $("lcx").onclick=route;
