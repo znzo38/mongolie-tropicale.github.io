@@ -123,7 +123,6 @@ function view(k){
  const a=A[t],info=a.info&&Object.keys(a.info).length?`<div class="info"><div>${esc(t)}</div>${Object.entries(a.info).map(([x,y])=>`<div><span>${esc(x)}</span><b>${inline(y,m)}</b></div>`).join("")}</div>`:"";
  const back=Object.keys(A).filter(o=>o!==t&&links(A[o].text+Object.values(A[o].info||{}).map(v=>`[[${v}]]`).join("")).includes(k));
  main.innerHTML=`<div class="bar"><h2>${esc(t)}</h2><div class="acts">${OWNER?'<button class="ghost" id="ed">Modifier</button>':""}</div></div>
- <div class="sub">Un article de l’Encyclopédie.</div>
  <div class="body">${info}${md(a.text,m)}</div>
  <div class="back"><h3>Articles qui mentionnent « ${esc(t)} »</h3>${back.length?back.map(b=>`<a href="#${slug(b)}">${esc(b)}</a>`).join(""):"<span style='color:var(--mute)'>Aucun pour l’instant.</span>"}</div>`;
  if($("ed"))$("ed").onclick=()=>edit(k,t);document.title=t+" – Encyclopédie";scrollTo(0,0)}
