@@ -51,6 +51,7 @@ textarea{width:100%;min-height:340px;padding:12px;border:1px solid var(--line);b
 a:focus-visible,button:focus-visible,input:focus-visible,textarea:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
 #toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(16px + env(safe-area-inset-bottom,0px));background:var(--ink);color:var(--page);padding:8px 14px;border-radius:2px;font:13px system-ui,sans-serif;max-width:90vw;z-index:20}
 [hidden]{display:none!important}
+.cols{columns:3 13em;column-gap:24px;list-style:none;margin:.4em 0 1em;padding:0}.cols li{break-inside:avoid;padding:1px 0}.cnt{color:var(--mute);font-size:.85em}.catbox{margin-top:16px;border:1px solid var(--line);background:var(--panel);padding:6px 10px;font:13px system-ui,sans-serif}
 </style>
 </head>
 <body>
@@ -60,8 +61,9 @@ a:focus-visible,button:focus-visible,input:focus-visible,textarea:focus-visible{
 <input type="search" id="q" placeholder="Chercher un article" aria-label="Chercher un article" autocomplete="off">
 <ul id="res"></ul>
 <h3>Navigation</h3>
-<ul class="nav"><li><a href="#myrelingues" id="hm">Accueil</a></li><li><a href="#" id="rnd">Article au hasard</a></li></ul>
+<ul class="nav"><li><a href="#myrelingues" id="hm">Accueil</a></li><li><a href="#_index">Index</a></li><li><a href="#" id="rnd">Article au hasard</a></li></ul>
 <button class="ghost" id="th" style="margin-top:14px;width:100%"></button>
+<div id="catbar" hidden><h3>Catégories</h3><ul class="nav" id="cats"></ul></div>
 <h3>Tous les articles</h3>
 <ul class="nav" id="all"></ul>
 <div id="newbox" hidden>
@@ -114,8 +116,35 @@ async function commit(msg){
  SHA=(await r.json()).content.sha}
 function toast(m){const t=$("toast");t.textContent=m;t.hidden=false;clearTimeout(toast.h);toast.h=setTimeout(()=>t.hidden=true,7000)}
 
+/* ---- Catégories et index ---- */
+function catMap(){const m={};for(const t in A)for(const c of(A[t].cats||[])){const k=slug(c);if(!k)continue;(m[k]=m[k]||{name:c,arts:[]}).arts.push(t)}for(const k in m)m[k].arts.sort((a,b)=>a.localeCompare(b,"fr"));return m}
+const catKeys=m=>Object.keys(m).sort((a,b)=>m[a].name.localeCompare(m[b].name,"fr"));
+async function tx(msg,fn){const old=A,oh=HOME,C=JSON.parse(JSON.stringify(A));fn(C);A=C;try{await commit(msg)}catch(e){A=old;HOME=oh;throw e}}
+const list=ts=>`<ul class="cols">${ts.map(t=>`<li><a href="#${slug(t)}">${esc(t)}</a></li>`).join("")}</ul>`;
+function indexView(){const m=catMap(),ks=catKeys(m),all=Object.keys(A).sort((a,b)=>a.localeCompare(b,"fr")),un=all.filter(t=>!(A[t].cats||[]).length);
+ let h='<div class="bar"><h2>Index</h2></div><div class="body">';
+ if(ks.length)h+="<h3>Catégories</h3>"+ks.map(k=>`<h4><a href="#_cat-${k}">${esc(m[k].name)}</a> <span class="cnt">(${m[k].arts.length})</span></h4>${list(m[k].arts)}`).join("");
+ if(un.length&&ks.length)h+="<h4>Sans catégorie</h4>"+list(un);
+ h+=`<h3>Tous les articles (${all.length})</h3>`+list(all)+"</div>";
+ $("main").innerHTML=h;document.title="Index – Encyclopédie";scrollTo(0,0)}
+function catView(k){const c=catMap()[k],main=$("main");
+ if(!c){main.innerHTML='<div class="bar"><h2>Catégorie introuvable</h2></div><div class="empty">Aucune catégorie ne porte ce nom. <a href="#_index">Voir l’index</a></div>';return}
+ main.innerHTML=`<div class="bar"><h2>Catégorie : ${esc(c.name)}</h2><div class="acts">${OWNER?'<button class="ghost" id="cr">Renommer</button><button class="ghost" id="cd">Supprimer</button>':""}</div></div>
+ <div class="body"><p>Cette catégorie contient ${c.arts.length} article${c.arts.length>1?"s":""}.</p>${list(c.arts)}</div><div id="rf"></div><p id="er" class="help" role="alert" style="color:var(--ink);font-weight:700;margin:6px 0"></p>`;
+ document.title="Catégorie : "+c.name+" – Encyclopédie";scrollTo(0,0);
+ if(!OWNER)return;
+ const fail=e=>{$("er").textContent="Échec de l’enregistrement : "+e.message};
+ $("cr").onclick=()=>{$("rf").innerHTML=`<p><input id="cn2" value="${esc(c.name).replace(/"/g,"&quot;")}" style="padding:6px 8px;border:1px solid var(--line);border-radius:2px;background:var(--page);width:min(20em,100%)" aria-label="Nouveau nom"> <button id="cs">Enregistrer</button> <button class="ghost" id="cx">Annuler</button></p>`;
+  $("cx").onclick=()=>{$("rf").innerHTML=""};
+  $("cs").onclick=async()=>{const n=$("cn2").value.trim(),nk=slug(n);if(!nk){$("er").textContent="Le nom doit contenir au moins une lettre ou un chiffre.";return}
+   $("cs").disabled=true;$("er").textContent="Enregistrement sur GitHub…";
+   try{await tx("Renommer la catégorie : "+c.name+" → "+n,C=>{const m0=catMap(),target=m0[nk]&&nk!==k?m0[nk].name:n;for(const t in C){const cs=C[t].cats||[];if(!cs.some(x=>slug(x)===k))continue;const out=[],sn={};cs.forEach(x=>{const y=slug(x)===k?target:x,q=slug(y);if(!sn[q]){sn[q]=1;out.push(y)}});C[t].cats=out}})}catch(e){$("cs").disabled=false;fail(e);return}
+   nav();location.hash="#_cat-"+nk;route();toast("Catégorie renommée. Les visiteurs verront le changement dans une à deux minutes.")}};
+ $("cd").onclick=function(){this.textContent="Confirmer (les articles sont conservés)";this.onclick=async()=>{this.disabled=true;
+  try{await tx("Supprimer la catégorie : "+c.name,C=>{for(const t in C)if(C[t].cats)C[t].cats=C[t].cats.filter(x=>slug(x)!==k)})}catch(e){this.disabled=false;fail(e);return}
+  nav();location.hash="#_index";route();toast("Catégorie supprimée ; les articles sont conservés.")}}}
 /* ---- Interface ---- */
-function nav(){const m=byslug();$("hm").href="#"+home();$("lg").href="#"+home();$("all").innerHTML=Object.keys(A).sort((a,b)=>a.localeCompare(b,"fr")).map(t=>`<li><a href="#${slug(t)}">${esc(t)}</a></li>`).join("")}
+function nav(){const m=byslug(),cm=catMap(),ck=catKeys(cm);$("catbar").hidden=!ck.length;$("cats").innerHTML=ck.map(k=>`<li><a href="#_cat-${k}">${esc(cm[k].name)}</a> <span class="cnt">(${cm[k].arts.length})</span></li>`).join("");$("hm").href="#"+home();$("lg").href="#"+home();$("all").innerHTML=Object.keys(A).sort((a,b)=>a.localeCompare(b,"fr")).map(t=>`<li><a href="#${slug(t)}">${esc(t)}</a></li>`).join("")}
 function view(k){
  const m=byslug(),t=m[k],main=$("main");
  if(!t){main.innerHTML=`<div class="bar"><h2>Article introuvable</h2></div><div class="empty">Aucun article ne porte ce nom.${OWNER?' <button id="mk">Le créer</button>':""}</div>`;
@@ -124,7 +153,8 @@ function view(k){
  const back=Object.keys(A).filter(o=>o!==t&&links(A[o].text+Object.values(A[o].info||{}).map(v=>`[[${v}]]`).join("")).includes(k));
  main.innerHTML=`<div class="bar"><h2>${esc(t)}</h2><div class="acts">${OWNER?'<button class="ghost" id="ed">Modifier</button>':""}</div></div>
  <div class="body">${info}${md(a.text,m)}</div>
- <div class="back"><h3>Articles qui mentionnent « ${esc(t)} »</h3>${back.length?back.map(b=>`<a href="#${slug(b)}">${esc(b)}</a>`).join(""):"<span style='color:var(--mute)'>Aucun pour l’instant.</span>"}</div>`;
+ <div class="back"><h3>Articles qui mentionnent « ${esc(t)} »</h3>${back.length?back.map(b=>`<a href="#${slug(b)}">${esc(b)}</a>`).join(""):"<span style='color:var(--mute)'>Aucun pour l’instant.</span>"}</div>
+ ${(a.cats||[]).length?`<div class="catbox"><b>Catégories :</b> ${a.cats.map(c=>`<a href="#_cat-${slug(c)}">${esc(c)}</a>`).join(" · ")}</div>`:""}`;
  if($("ed"))$("ed").onclick=()=>edit(k,t);document.title=t+" – Encyclopédie";scrollTo(0,0)}
 function edit(k,t){
  if(!OWNER)return;
@@ -133,6 +163,9 @@ function edit(k,t){
  main.innerHTML=`<div class="bar"><h2>Modifier : ${esc(t)}</h2></div>
  <p class="help" style="margin-bottom:2px">Titre de l’article (renommer met à jour les liens qui y mènent) :</p>
  <input id="tt" type="text" value="${esc(t).replace(/"/g,"&quot;")}" style="width:100%;padding:6px 8px;border:1px solid var(--line);border-radius:2px;background:var(--page);font-size:17px" aria-label="Titre de l’article">
+ <p class="help" style="margin-bottom:2px">Catégories (séparées par des virgules) :</p>
+ <input id="tc" type="text" value="${esc((a.cats||[]).join(", ")).replace(/"/g,"&quot;")}" style="width:100%;padding:6px 8px;border:1px solid var(--line);border-radius:2px;background:var(--page)" aria-label="Catégories">
+ ${(()=>{const m=catMap(),k=catKeys(m);return k.length?'<p class="help" style="margin:2px 0">Catégories existantes : '+k.map(x=>esc(m[x].name)).join(", ")+"</p>":""})()}
  <p class="help">Liens : [[Titre]] ou [[Titre|texte affiché]]. Sections : ## Titre. Gras : **mot**. Italique : *mot* ou //mot//.</p>
  <textarea id="tx" aria-label="Texte de l’article">${esc(a.text)}</textarea>
  <p class="help">Fiche à droite (une ligne par champ, « Nom: valeur ») :</p>
@@ -143,8 +176,8 @@ function edit(k,t){
   const n=$("tt").value.trim(),er=$("er"),nk=slug(n),mm=byslug();
   if(!nk){er.textContent="Le titre doit contenir au moins une lettre ou un chiffre.";return}
   if(nk!==slug(t)&&mm[nk]){er.textContent="Un article porte déjà ce nom : « "+mm[nk]+" ».";return}
-  const body=$("tx").value,C=JSON.parse(JSON.stringify(A));let B={},H=HOME;
-  if(C[t]){for(const o in C)B[o===t?n:o]=o===t?{text:body,info:inf}:C[o]}else{B={...C};B[n]={text:body,info:inf}}
+  const cm=catMap(),cats=[],sn={};$("tc").value.split(",").forEach(x=>{x=x.trim();const q=slug(x);if(q&&!sn[q]){sn[q]=1;cats.push(cm[q]?cm[q].name:x)}});const body=$("tx").value,C=JSON.parse(JSON.stringify(A));let B={},H=HOME;
+  if(C[t]){for(const o in C)B[o===t?n:o]=o===t?{text:body,info:inf,cats}:C[o]}else{B={...C};B[n]={text:body,info:inf,cats}}
   if(C[t]&&n!==t){const ok=slug(t);for(const o in B){B[o].text=relink(B[o].text,ok,n);const f=B[o].info||{};for(const x in f)f[x]=relink(f[x],ok,n)}if(ok===HOME)H=nk}
   if(!H)H=nk;
   const old=A,oh=HOME,btn=$("sv");A=B;HOME=H;btn.disabled=true;er.textContent="Enregistrement sur GitHub…";
@@ -179,7 +212,7 @@ function renderAuth(){
  else $("li").onclick=loginView}
 function route(){
  if(!Object.keys(A).length){$("main").innerHTML='<div class="bar"><h2>Aucun article</h2></div><div class="empty">'+(OWNER?"Crée le premier article avec le champ « Nouvel article » dans la barre latérale.":"Ce site ne contient pas encore d’articles.")+"</div>";return}
- view(location.hash.slice(1)||home())}
+ const k=location.hash.slice(1)||home();if(k==="_index")indexView();else if(k.startsWith("_cat-"))catView(k.slice(5));else view(k)}
 addEventListener("hashchange",route);
 $("q").oninput=e=>{const v=slug(e.target.value).replace(/-/g,""),r=$("res");
  if(!v){r.innerHTML="";return}
